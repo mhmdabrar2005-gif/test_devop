@@ -1,0 +1,38 @@
+name: Revert commit
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit_hash:
+        description: Hash of the commit to revert
+        required: true
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  revert:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Revert and push
+        env:
+          COMMIT_HASH: ${{ inputs.commit_hash }}
+        run: |
+          if ! [[ "$COMMIT_HASH" =~ ^[0-9a-fA-F]{7,40}$ ]]; then
+            echo "Invalid commit hash"; exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git revert --no-edit "$COMMIT_HASH"
+          git push origin main
+
+      - name: Trigger deploy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run deploy.yml --ref main
