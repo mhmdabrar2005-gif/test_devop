@@ -1,0 +1,50 @@
+name: Roll back to commit
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit_hash:
+        description: Hash of the commit to roll back to (this commit is kept)
+        required: true
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  rollback:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Restore files and push
+        env:
+          COMMIT_HASH: ${{ inputs.commit_hash }}
+        run: |
+          if ! [[ "$COMMIT_HASH" =~ ^[0-9a-fA-F]{7,40}$ ]]; then
+            echo "Invalid commit hash"; exit 1
+          fi
+          if ! git merge-base --is-ancestor "$COMMIT_HASH" HEAD; then
+            echo "Commit is not in the history of main"; exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git read-tree -u --reset "$COMMIT_HASH"
+          # The workflow token cannot change workflow files, so keep them as they are now.
+          git rm -rfq --ignore-unmatch .github
+          git checkout HEAD -- .github
+          if git diff --cached --quiet; then
+            echo "main already matches that commit; nothing to roll back"; exit 0
+          fi
+          git commit -m "Roll back to $(git rev-parse --short "$COMMIT_HASH")"
+          git push origin main
+          echo "pushed=true" >> "$GITHUB_ENV"
+
+      - name: Trigger deploy
+        if: env.pushed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run deploy.yml --ref main
